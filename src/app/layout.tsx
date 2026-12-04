@@ -1,6 +1,15 @@
 import type { Metadata } from "next";
 import Script from "next/script";
+import { Alegreya } from "next/font/google";
 import "./globals.css";
+
+const alegreya = Alegreya({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
+  style: ["normal", "italic"],
+  display: "swap",
+  variable: "--font-alegreya",
+});
 
 export const metadata: Metadata = {
   title: "Los Amigos de Los Niños — Supporting Students in Mulegé Since 1976",
@@ -25,7 +34,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="scroll-smooth">
+    <html lang="en" className={`scroll-smooth ${alegreya.variable}`}>
       <body className="antialiased bg-white" style={{ color: "#333333" }}>
         {children}
         {/* Microsoft Clarity analytics — renders once for every page via the root layout */}
