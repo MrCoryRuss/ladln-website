@@ -135,8 +135,20 @@ const COPY = {
     save: "Save my preferences",
     needOne: "Choose at least one event type",
     calTitle: "Your calendar",
-    calLead: "These are the events that match your choices. In the real version this list is a live feed into Apple, Google, or Outlook calendar.",
+    calLead:
+      "Events from the calendars you check, laid on top of each other — just like Outlook. Click a day for details. In the real version, this view is a live feed into Apple, Google, or Outlook.",
     calendarEmpty: "No events match your choices yet. Try adding a community or an event type.",
+    calendarsLabel: "Calendars",
+    areasLabel: "Areas",
+    all: "All",
+    none: "Clear",
+    today: "Today",
+    monthView: "Month",
+    listView: "List",
+    clickDay: "Click a day to see the details.",
+    noEventsDay: "Nothing scheduled for this day.",
+    noEventsMonth: "No events this month",
+    eventsThisMonth: "events this month",
     editPrefs: "Change preferences",
     subscribe: "Subscribe in your calendar",
     apple: "Apple Calendar",
@@ -183,8 +195,20 @@ const COPY = {
     save: "Guardar mis preferencias",
     needOne: "Elige al menos un tipo de evento",
     calTitle: "Tu calendario",
-    calLead: "Estos son los eventos que coinciden con tus elecciones. En la versión real, esta lista es un feed en vivo hacia Apple, Google u Outlook.",
+    calLead:
+      "Eventos de los calendarios que marcas, superpuestos uno sobre otro — como en Outlook. Haz clic en un día para ver los detalles. En la versión real, esta vista es un feed en vivo hacia Apple, Google u Outlook.",
     calendarEmpty: "Todavía no hay eventos que coincidan. Prueba agregar una comunidad o un tipo de evento.",
+    calendarsLabel: "Calendarios",
+    areasLabel: "Zonas",
+    all: "Todos",
+    none: "Ninguno",
+    today: "Hoy",
+    monthView: "Mes",
+    listView: "Lista",
+    clickDay: "Haz clic en un día para ver los detalles.",
+    noEventsDay: "Nada programado para este día.",
+    noEventsMonth: "Sin eventos este mes",
+    eventsThisMonth: "eventos este mes",
     editPrefs: "Cambiar preferencias",
     subscribe: "Suscribirse en tu calendario",
     apple: "Calendario de Apple",
@@ -231,6 +255,41 @@ function fmtDate(offset: number, lang: Lang) {
   });
 }
 
+function eventDate(offset: number) {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + offset);
+  return d;
+}
+
+function isoDay(d: Date) {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function timeRank(t: string) {
+  if (/all day|todo el d[ií]a/i.test(t)) return -1;
+  const m = t.match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+  if (!m) return 9999;
+  let h = parseInt(m[1], 10) % 12;
+  if (/pm/i.test(m[3])) h += 12;
+  return h * 60 + parseInt(m[2], 10);
+}
+
+// Month grid, starting on Sunday. Only as many weeks as the month needs.
+function monthMatrix(cursor: Date) {
+  const first = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
+  const daysInMonth = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0).getDate();
+  const weeks = Math.ceil((first.getDay() + daysInMonth) / 7);
+  const start = new Date(first);
+  start.setDate(1 - first.getDay());
+  return Array.from({ length: weeks * 7 }, (_, i) => {
+    const d = new Date(start);
+    d.setDate(start.getDate() + i);
+    return d;
+  });
+}
+
 function FbIcon() {
   return (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -255,6 +314,14 @@ export default function ConnectPage() {
   const [view, setView] = useState<"calendar" | "medical">("calendar");
   const [q, setQ] = useState("");
   const [medKind, setMedKind] = useState<string | null>(null);
+  const [calView, setCalView] = useState<"month" | "list">("month");
+  const [cursor, setCursor] = useState(() => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  });
+  const [overlayCats, setOverlayCats] = useState<string[]>(["losamigos", "community"]);
+  const [overlayPlaces, setOverlayPlaces] = useState<string[]>(["centro"]);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
 
   const t = COPY[lang];
 
@@ -267,6 +334,8 @@ export default function ConnectPage() {
       setSaved(s);
       setCats(s.categories ?? []);
       setPlaces(s.communities ?? []);
+      setOverlayCats(s.categories ?? []);
+      setOverlayPlaces(s.communities ?? []);
       setStep("calendar");
     } catch {}
   }, []);
@@ -277,10 +346,64 @@ export default function ConnectPage() {
   const visibleEvents = useMemo(
     () =>
       SAMPLE_EVENTS.filter(
-        (e) => cats.includes(e.category) && places.includes(e.community)
+        (e) =>
+          overlayCats.includes(e.category) && overlayPlaces.includes(e.community)
       ).sort((a, b) => a.dayOffset - b.dayOffset),
-    [cats, places]
+    [overlayCats, overlayPlaces]
   );
+
+  const monthEvents = useMemo(
+    () =>
+      SAMPLE_EVENTS.filter((e) => {
+        const d = eventDate(e.dayOffset);
+        return (
+          d.getMonth() === cursor.getMonth() &&
+          d.getFullYear() === cursor.getFullYear() &&
+          overlayPlaces.includes(e.community)
+        );
+      }),
+    [cursor, overlayPlaces]
+  );
+
+  const visibleMonthEvents = useMemo(
+    () => monthEvents.filter((e) => overlayCats.includes(e.category)),
+    [monthEvents, overlayCats]
+  );
+
+  const byDay = useMemo(() => {
+    const map = new Map<string, Event[]>();
+    for (const e of visibleMonthEvents) {
+      const key = isoDay(eventDate(e.dayOffset));
+      const list = map.get(key) ?? [];
+      list.push(e);
+      map.set(key, list);
+    }
+    for (const list of map.values()) list.sort((a, b) => timeRank(a.time) - timeRank(b.time));
+    return map;
+  }, [visibleMonthEvents]);
+
+  const days = useMemo(() => monthMatrix(cursor), [cursor]);
+  const monthLabel = cursor.toLocaleDateString(lang === "es" ? "es-MX" : "en-US", {
+    month: "long",
+    year: "numeric",
+  });
+  const weekdayLabels = Array.from({ length: 7 }, (_, i) =>
+    new Date(2024, 0, 7 + i).toLocaleDateString(lang === "es" ? "es-MX" : "en-US", {
+      weekday: "short",
+    })
+  );
+  const todayIso = isoDay(new Date());
+
+  function shiftMonth(delta: number) {
+    setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + delta, 1));
+    setSelectedDay(null);
+  }
+
+  function goToday() {
+    const d = new Date();
+    setCursor(new Date(d.getFullYear(), d.getMonth(), 1));
+    setSelectedDay(isoDay(d));
+  }
 
   const medKinds = useMemo(
     () => Array.from(new Set(MEDICAL.map((m) => m[lang === "es" ? "kindEs" : "kindEn"]))),
@@ -317,6 +440,9 @@ export default function ConnectPage() {
       feedToken: saved?.feedToken || Math.random().toString(36).slice(2, 14),
     };
     setSaved(payload);
+    setOverlayCats(cats);
+    setOverlayPlaces(places);
+    setSelectedDay(null);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {}
@@ -363,7 +489,11 @@ export default function ConnectPage() {
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-4 py-8 md:py-12">
+      <main
+        className={`mx-auto px-4 py-8 md:py-12 ${
+          step === "calendar" ? "max-w-6xl" : "max-w-3xl"
+        }`}
+      >
         {/* Tagline */}
         <p className="text-center text-sm md:text-base font-semibold" style={{ color: "#7A9B33" }}>
           {t.tagline}
@@ -627,86 +757,400 @@ export default function ConnectPage() {
 
         {step === "calendar" && view === "calendar" && (
           <section className="mt-6">
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h1 className="text-2xl md:text-3xl font-extrabold" style={{ color: "#253E80" }}>
-                {t.calTitle}
-              </h1>
-              <span className="text-sm text-stone-500">
-                {t.greeting}, {saved?.name ?? name}
-              </span>
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h1 className="text-2xl md:text-3xl font-extrabold" style={{ color: "#253E80" }}>
+                  {t.calTitle}
+                </h1>
+                <span className="text-sm text-stone-500">
+                  {t.greeting}, {saved?.name ?? name}
+                </span>
+              </div>
+              <div className="inline-flex rounded-full border border-stone-200 bg-white p-0.5 shadow-sm">
+                {([
+                  ["month", t.monthView],
+                  ["list", t.listView],
+                ] as const).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setCalView(id)}
+                    className={`rounded-full px-3 py-1 text-xs font-bold transition ${
+                      calView === id ? "text-white" : "text-stone-600 hover:text-[#253E80]"
+                    }`}
+                    style={calView === id ? { backgroundColor: "#253E80" } : undefined}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
             <p className="mt-2 text-sm text-stone-600">{t.calLead}</p>
 
-            {/* Chosen filters */}
-            <div className="mt-4 flex flex-wrap gap-1.5">
-              {cats.map((id) => {
-                const c = CATEGORIES.find((x) => x.id === id);
-                if (!c) return null;
-                return (
-                  <span
-                    key={id}
-                    className="rounded-full px-2.5 py-1 text-[11px] font-bold text-white"
-                    style={{ backgroundColor: c.color }}
-                  >
-                    {c[lang]}
-                  </span>
-                );
-              })}
-              {places.map((id) => {
-                const p = COMMUNITIES.find((x) => x.id === id);
-                if (!p) return null;
-                return (
-                  <span
-                    key={id}
-                    className="rounded-full px-2.5 py-1 text-[11px] font-semibold border"
-                    style={{ borderColor: "#253E80", color: "#253E80" }}
-                  >
-                    {p[lang]}
-                  </span>
-                );
-              })}
-            </div>
+            <div className="mt-5 grid items-start gap-4 lg:grid-cols-[236px_minmax(0,1fr)]">
+              {/* Calendar overlay panel */}
+              <aside className="space-y-3 lg:sticky lg:top-20">
+                <div className="rounded-2xl border border-stone-200 bg-white p-3 shadow-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-[11px] font-bold uppercase tracking-wide text-stone-500">
+                      {t.calendarsLabel}
+                    </h2>
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setOverlayCats(CATEGORIES.map((c) => c.id))}
+                        className="rounded px-1.5 py-0.5 text-[10px] font-bold text-stone-500 hover:bg-stone-100 hover:text-[#253E80]"
+                      >
+                        {t.all}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOverlayCats([])}
+                        className="rounded px-1.5 py-0.5 text-[10px] font-bold text-stone-500 hover:bg-stone-100 hover:text-[#253E80]"
+                      >
+                        {t.none}
+                      </button>
+                    </div>
+                  </div>
 
-            {/* Events */}
-            <div className="mt-5 space-y-2.5">
-              {visibleEvents.length === 0 && (
-                <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-8 text-center text-sm text-stone-500">
-                  {t.calendarEmpty}
+                  <ul className="mt-1.5 space-y-0.5">
+                    {CATEGORIES.map((c) => {
+                      const on = overlayCats.includes(c.id);
+                      const count = monthEvents.filter((e) => e.category === c.id).length;
+                      return (
+                        <li key={c.id}>
+                          <button
+                            type="button"
+                            onClick={() => setOverlayCats(toggle(overlayCats, c.id))}
+                            className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left transition hover:bg-stone-50"
+                          >
+                            <span
+                              className="flex h-4 w-4 shrink-0 items-center justify-center rounded border"
+                              style={
+                                on
+                                  ? { backgroundColor: c.color, borderColor: c.color }
+                                  : { borderColor: "#d6d3d1", backgroundColor: "#fff" }
+                              }
+                            >
+                              {on && <Check size={11} strokeWidth={3} className="text-white" />}
+                            </span>
+                            <span
+                              className={`min-w-0 flex-1 truncate text-xs font-semibold ${
+                                on ? "text-stone-700" : "text-stone-400"
+                              }`}
+                            >
+                              {c[lang]}
+                            </span>
+                            <span className="text-[10px] tabular-nums text-stone-400">{count}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </div>
-              )}
-              {visibleEvents.map((e) => {
-                const c = CATEGORIES.find((x) => x.id === e.category)!;
-                return (
-                  <article
-                    key={e.id}
-                    className="flex gap-3 rounded-xl border border-stone-200 bg-white p-3.5 shadow-sm"
-                  >
-                    <div
-                      className="w-1.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: c.color }}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <h3 className="font-bold text-sm text-stone-800">{e[lang === "es" ? "titleEs" : "titleEn"]}</h3>
-                        <span className="text-[10px] font-bold uppercase tracking-wide" style={{ color: c.color }}>
-                          {c[lang]}
+
+                <div className="rounded-2xl border border-stone-200 bg-white p-3 shadow-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-[11px] font-bold uppercase tracking-wide text-stone-500">
+                      {t.areasLabel}
+                    </h2>
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setOverlayPlaces(COMMUNITIES.map((p) => p.id))}
+                        className="rounded px-1.5 py-0.5 text-[10px] font-bold text-stone-500 hover:bg-stone-100 hover:text-[#253E80]"
+                      >
+                        {t.all}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOverlayPlaces([])}
+                        className="rounded px-1.5 py-0.5 text-[10px] font-bold text-stone-500 hover:bg-stone-100 hover:text-[#253E80]"
+                      >
+                        {t.none}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {COMMUNITIES.map((p) => {
+                      const on = overlayPlaces.includes(p.id);
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => setOverlayPlaces(toggle(overlayPlaces, p.id))}
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition ${
+                            on
+                              ? "border-[#253E80] bg-[#253E80] text-white"
+                              : "border-stone-200 bg-white text-stone-400 hover:border-stone-300"
+                          }`}
+                        >
+                          {p[lang]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </aside>
+
+              <div>
+                {calView === "month" ? (
+                  <>
+                    <div className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
+                      <div className="flex items-center gap-1 border-b border-stone-200 px-2 py-2">
+                        <button
+                          type="button"
+                          onClick={() => shiftMonth(-1)}
+                          aria-label="Previous month"
+                          className="flex h-7 w-7 items-center justify-center rounded-full text-lg leading-none text-stone-500 hover:bg-stone-100 hover:text-[#253E80]"
+                        >
+                          ‹
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => shiftMonth(1)}
+                          aria-label="Next month"
+                          className="flex h-7 w-7 items-center justify-center rounded-full text-lg leading-none text-stone-500 hover:bg-stone-100 hover:text-[#253E80]"
+                        >
+                          ›
+                        </button>
+                        <h2
+                          className="ml-1 text-sm font-extrabold first-letter:uppercase"
+                          style={{ color: "#253E80" }}
+                        >
+                          {monthLabel}
+                        </h2>
+                        <span className="ml-2 hidden text-[11px] text-stone-400 sm:inline">
+                          {visibleMonthEvents.length === 0
+                            ? t.noEventsMonth
+                            : `${visibleMonthEvents.length} ${t.eventsThisMonth}`}
                         </span>
+                        <button
+                          type="button"
+                          onClick={goToday}
+                          className="ml-auto rounded-full border border-stone-300 px-2.5 py-1 text-[10px] font-bold text-stone-600 hover:border-[#253E80] hover:text-[#253E80]"
+                        >
+                          {t.today}
+                        </button>
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-stone-500">
-                        <span className="inline-flex items-center gap-1">
-                          <CalendarDays size={12} /> {fmtDate(e.dayOffset, lang)}
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <Clock size={12} /> {e.time}
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <MapPin size={12} /> {e[lang === "es" ? "placeEs" : "placeEn"]}
-                        </span>
+
+                      <div className="grid grid-cols-7 border-b border-stone-200 bg-stone-50">
+                        {weekdayLabels.map((w) => (
+                          <div
+                            key={w}
+                            className="py-1.5 text-center text-[10px] font-bold uppercase tracking-wide text-stone-400"
+                          >
+                            {w}
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="grid grid-cols-7">
+                        {days.map((d) => {
+                          const key = isoDay(d);
+                          const inMonth = d.getMonth() === cursor.getMonth();
+                          const list = byDay.get(key) ?? [];
+                          const isToday = key === todayIso;
+                          const isSelected = key === selectedDay;
+                          return (
+                            <div
+                              key={key}
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => setSelectedDay(key)}
+                              onKeyDown={(ev) => {
+                                if (ev.key === "Enter" || ev.key === " ") {
+                                  ev.preventDefault();
+                                  setSelectedDay(key);
+                                }
+                              }}
+                              className={`min-h-[64px] cursor-pointer border-b border-r border-stone-100 p-1 align-top transition sm:min-h-[110px] sm:p-1.5 ${
+                                inMonth ? "bg-white hover:bg-stone-50" : "bg-stone-50/70"
+                              } ${isSelected ? "ring-2 ring-inset ring-[#253E80]" : ""}`}
+                            >
+                              <div className="flex items-center justify-between">
+                                <span
+                                  className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${
+                                    isToday
+                                      ? "text-white"
+                                      : inMonth
+                                        ? "text-stone-700"
+                                        : "text-stone-300"
+                                  }`}
+                                  style={isToday ? { backgroundColor: "#F46A6A" } : undefined}
+                                >
+                                  {d.getDate()}
+                                </span>
+                              </div>
+
+                              {/* mobile: colored dots */}
+                              {list.length > 0 && (
+                                <div className="mt-1 flex flex-wrap gap-0.5 sm:hidden">
+                                  {list.slice(0, 4).map((e) => {
+                                    const c = CATEGORIES.find((x) => x.id === e.category)!;
+                                    return (
+                                      <span
+                                        key={e.id}
+                                        className="h-1.5 w-1.5 rounded-full"
+                                        style={{ backgroundColor: c.color }}
+                                      />
+                                    );
+                                  })}
+                                </div>
+                              )}
+
+                              {/* desktop: event chips */}
+                              <div className="mt-1 hidden space-y-0.5 sm:block">
+                                {list.slice(0, 2).map((e) => {
+                                  const c = CATEGORIES.find((x) => x.id === e.category)!;
+                                  const title = e[lang === "es" ? "titleEs" : "titleEn"];
+                                  return (
+                                    <div
+                                      key={e.id}
+                                      title={`${e.time} · ${title}`}
+                                      className="truncate rounded px-1 py-0.5 text-[10px] font-semibold leading-tight"
+                                      style={{
+                                        backgroundColor: `${c.color}1A`,
+                                        color: c.color,
+                                        borderLeft: `2px solid ${c.color}`,
+                                      }}
+                                    >
+                                      <span className="font-normal text-stone-500">{e.time}</span>{" "}
+                                      {title}
+                                    </div>
+                                  );
+                                })}
+                                {list.length > 2 && (
+                                  <div className="px-1 text-[10px] font-semibold text-stone-400">
+                                    +{list.length - 2}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
-                  </article>
-                );
-              })}
+
+                    {/* Day detail */}
+                    <div className="mt-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+                      {selectedDay ? (
+                        (() => {
+                          const list = byDay.get(selectedDay) ?? [];
+                          const selectedDate = new Date(`${selectedDay}T00:00:00`);
+                          return (
+                            <>
+                              <div className="flex items-baseline justify-between gap-2">
+                                <h3 className="text-sm font-extrabold" style={{ color: "#253E80" }}>
+                                  {selectedDate.toLocaleDateString(
+                                    lang === "es" ? "es-MX" : "en-US",
+                                    { weekday: "long", month: "long", day: "numeric" }
+                                  )}
+                                </h3>
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedDay(null)}
+                                  className="text-[11px] font-bold text-stone-400 hover:text-stone-600"
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                              {list.length === 0 ? (
+                                <p className="mt-2 text-xs text-stone-400">{t.noEventsDay}</p>
+                              ) : (
+                                <div className="mt-2.5 space-y-2.5">
+                                  {list.map((e) => {
+                                    const c = CATEGORIES.find((x) => x.id === e.category)!;
+                                    return (
+                                      <div key={e.id} className="flex gap-2.5">
+                                        <div
+                                          className="w-1 shrink-0 rounded-full"
+                                          style={{ backgroundColor: c.color }}
+                                        />
+                                        <div className="min-w-0 flex-1">
+                                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                            <h4 className="text-sm font-bold text-stone-800">
+                                              {e[lang === "es" ? "titleEs" : "titleEn"]}
+                                            </h4>
+                                            <span
+                                              className="text-[10px] font-bold uppercase tracking-wide"
+                                              style={{ color: c.color }}
+                                            >
+                                              {c[lang]}
+                                            </span>
+                                          </div>
+                                          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-stone-500">
+                                            <span className="inline-flex items-center gap-1">
+                                              <Clock size={12} /> {e.time}
+                                            </span>
+                                            <span className="inline-flex items-center gap-1">
+                                              <MapPin size={12} />{" "}
+                                              {e[lang === "es" ? "placeEs" : "placeEn"]}
+                                            </span>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </>
+                          );
+                        })()
+                      ) : (
+                        <p className="text-xs text-stone-400">{t.clickDay}</p>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="space-y-2.5">
+                    {visibleEvents.length === 0 && (
+                      <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-8 text-center text-sm text-stone-500">
+                        {t.calendarEmpty}
+                      </div>
+                    )}
+                    {visibleEvents.map((e) => {
+                      const c = CATEGORIES.find((x) => x.id === e.category)!;
+                      return (
+                        <article
+                          key={e.id}
+                          className="flex gap-3 rounded-xl border border-stone-200 bg-white p-3.5 shadow-sm"
+                        >
+                          <div
+                            className="w-1.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: c.color }}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <h3 className="font-bold text-sm text-stone-800">
+                                {e[lang === "es" ? "titleEs" : "titleEn"]}
+                              </h3>
+                              <span
+                                className="text-[10px] font-bold uppercase tracking-wide"
+                                style={{ color: c.color }}
+                              >
+                                {c[lang]}
+                              </span>
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-stone-500">
+                              <span className="inline-flex items-center gap-1">
+                                <CalendarDays size={12} /> {fmtDate(e.dayOffset, lang)}
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                <Clock size={12} /> {e.time}
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                <MapPin size={12} />{" "}
+                                {e[lang === "es" ? "placeEs" : "placeEn"]}
+                              </span>
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Subscribe */}
