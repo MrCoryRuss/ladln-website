@@ -787,7 +787,7 @@ export default function ConnectPage() {
             </div>
             <p className="mt-2 text-sm text-stone-600">{t.calLead}</p>
 
-            <div className="mt-5 grid items-start gap-4 lg:grid-cols-[236px_minmax(0,1fr)]">
+            <div className="mt-5 grid items-start gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
               {/* Calendar overlay panel */}
               <aside className="space-y-3 lg:sticky lg:top-20">
                 <div className="rounded-2xl border border-stone-200 bg-white p-3 shadow-sm">
@@ -835,7 +835,7 @@ export default function ConnectPage() {
                               {on && <Check size={11} strokeWidth={3} className="text-white" />}
                             </span>
                             <span
-                              className={`min-w-0 flex-1 truncate text-xs font-semibold ${
+                              className={`min-w-0 flex-1 text-xs font-semibold leading-tight ${
                                 on ? "text-stone-700" : "text-stone-400"
                               }`}
                             >
@@ -964,7 +964,7 @@ export default function ConnectPage() {
                                   setSelectedDay(key);
                                 }
                               }}
-                              className={`min-h-[64px] cursor-pointer border-b border-r border-stone-100 p-1 align-top transition sm:min-h-[110px] sm:p-1.5 ${
+                              className={`min-h-[64px] cursor-pointer border-b border-r border-stone-100 p-1 align-top transition sm:min-h-[116px] sm:p-1.5 ${
                                 inMonth ? "bg-white hover:bg-stone-50" : "bg-stone-50/70"
                               } ${isSelected ? "ring-2 ring-inset ring-[#253E80]" : ""}`}
                             >
@@ -1008,7 +1008,7 @@ export default function ConnectPage() {
                                     <div
                                       key={e.id}
                                       title={`${e.time} · ${title}`}
-                                      className="truncate rounded px-1 py-0.5 text-[10px] font-semibold leading-tight"
+                                      className="truncate rounded px-1 py-1 text-[11px] font-semibold leading-tight"
                                       style={{
                                         backgroundColor: `${c.color}1A`,
                                         color: c.color,
