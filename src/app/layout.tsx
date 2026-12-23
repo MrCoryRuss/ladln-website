@@ -32,7 +32,10 @@ const organizationJsonLd = {
     addressRegion: "Baja California Sur",
     addressCountry: "MX",
   },
-  sameAs: ["https://www.facebook.com/ladlnmulege/"],
+  sameAs: [
+    "https://www.facebook.com/ladlnmulege/",
+    "https://www.youtube.com/@LosAmigosdelosNi%C3%B1osMuleg%C3%A9",
+  ],
   potentialAction: {
     "@type": "DonateAction",
     target:
